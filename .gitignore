@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+__MACOSX/
+view-node/certs/*.key
+auth-node/keys/private.pem
+enrollment_pb2.py
+enrollment_pb2_grpc.py

@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
  id varchar(36) PRIMARY KEY, username varchar(64) UNIQUE NOT NULL,
- password_hash varchar(64) NOT NULL, role varchar(16) NOT NULL
+ password_hash varchar(60) NOT NULL, role varchar(16) NOT NULL
 );
 CREATE TABLE IF NOT EXISTS revoked_tokens (jti varchar(64) PRIMARY KEY, expires_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS courses (
@@ -18,10 +18,19 @@ CREATE TABLE IF NOT EXISTS grades (
 CREATE TABLE IF NOT EXISTS audit_log (
  id serial PRIMARY KEY, event_type varchar(64), actor_id varchar(36), details text, created_at timestamptz DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS receipts (
+ id serial PRIMARY KEY,
+ student_id varchar(36) REFERENCES users(id),
+ course_id integer REFERENCES courses(id),
+ status varchar(32) NOT NULL DEFAULT 'CREATED',
+ details text,
+ created_at timestamptz DEFAULT now(),
+ updated_at timestamptz DEFAULT now()
+);
 
 INSERT INTO users(id,username,password_hash,role) VALUES
- ('11111111-1111-1111-1111-111111111111','student','7110eda4d09e062aa5e4a390b0a572ac0d2c0220','STUDENT'),
- ('22222222-2222-2222-2222-222222222222','faculty','7110eda4d09e062aa5e4a390b0a572ac0d2c0220','FACULTY')
+ ('11111111-1111-1111-1111-111111111111','student','$2b$12$UHfvJWHjtKywbt3qcqPoyOHM6elQrA3iBAt9h2hCEiKhelyuoa.Uq','STUDENT'),
+ ('22222222-2222-2222-2222-222222222222','faculty','$2b$12$UHfvJWHjtKywbt3qcqPoyOHM6elQrA3iBAt9h2hCEiKhelyuoa.Uq','FACULTY')
 ON CONFLICT (username) DO NOTHING;
 INSERT INTO courses(code,title,slots_available) VALUES
  ('CS101','Introduction to Computing',3),('CS201','Data Structures',2),('NET301','Distributed Systems',1)

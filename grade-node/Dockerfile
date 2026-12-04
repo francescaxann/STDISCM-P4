@@ -1,10 +1,15 @@
-FROM python:3.12-slim
-WORKDIR /app
-RUN pip install --no-cache-dir grpcio grpcio-tools psycopg2-binary
-COPY grade-node/ /app/grade-node/
+FROM enrollment-base:local AS builder
+RUN pip install --no-cache-dir grpcio-tools==1.76.0
 COPY proto/ /app/proto/
-COPY common/ /app/common/
 RUN python -m grpc_tools.protoc -I/app/proto --python_out=/app --grpc_python_out=/app /app/proto/enrollment.proto
+
+FROM enrollment-base:local
+WORKDIR /app
+COPY --from=builder /app/enrollment_pb2.py /app/enrollment_pb2.py
+COPY --from=builder /app/enrollment_pb2_grpc.py /app/enrollment_pb2_grpc.py
+COPY common/ /app/common/
+COPY grade-node/ /app/grade-node/
 ENV PYTHONPATH=/app
+ENV JWT_PUBLIC_KEY=/app/keys/public.pem
 EXPOSE 50053
 CMD ["python","grade-node/server.py"]
