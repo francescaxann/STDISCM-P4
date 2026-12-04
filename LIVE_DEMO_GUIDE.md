@@ -134,8 +134,8 @@ Wait about 3 seconds and refresh. The feature is back.
 | `course-node` | Courses shows **"Unavailable"**. Grades and Receipts still work. |
 | `grade-node` | Grades shows **"Unavailable"**. Courses and Enroll still work. |
 | `audit-node` | Receipts shows **"Unavailable"**. Enrolling in a course still says "Enrolled successfully". |
-| `db-replica` | **Nothing breaks.** Courses and Grades still load because reads fall back to the primary. |
-| `db-primary` | Courses and Grades **still load**, and login still works, because those reads come from the replica. Enroll shows "Course service unavailable", because writes need the primary. Receipts shows "Unavailable", because audit-node only uses the primary. |
+| `db-replica` | **Nothing breaks.** Courses and Grades still load (instantly) because reads fall back to the primary. |
+| `db-primary` | Courses and Grades **still load**, and login still works, because those reads come from the replica. ⏱️ **Each page takes about 5–6 seconds**, so wait for it before clicking again. Enroll shows "Course service unavailable", because writes need the primary. Receipts shows "Unavailable", because audit-node only uses the primary. |
 
 **Talking points:**
 - Each node is a separate container with its own IP. The nodes talk only over gRPC.
@@ -172,8 +172,18 @@ docker compose exec db-primary psql -U postgres -d enrollment -c "SELECT applica
    ```powershell
    docker compose exec db-replica psql -U postgres -c "SELECT pg_promote();"
    ```
-3. Faculty: upload a grade (e.g. course `1`, `A-`): "Grade saved". Writes now go to the promoted replica.
+3. Show in the terminal that the replica is now the primary:
+   ```powershell
+   docker compose exec db-replica psql -U postgres -d enrollment -c "SELECT pg_is_in_recovery();"
+   ```
+   This now returns `f`: it's no longer a standby.
+   ```powershell
+   docker compose exec db-replica psql -U postgres -d enrollment -c "INSERT INTO audit_log(event_type, details) VALUES ('FAILOVER', 'write on promoted replica') RETURNING id, event_type;"
+   ```
+   The insert succeeds, so it accepts writes now. Before promotion, the same command fails with "read-only transaction".
 4. **Do NOT start `db-primary` again.** That would give you two writable databases (split-brain). Reset instead (section 7).
+
+> ⚠️ **Don't demo failover by uploading a grade in the app.** Right after promotion, app writes usually show "Grade service unavailable", even though the grade *is* saved on the new primary. Each new write connection first tries the dead `db-primary` by name, and that takes longer than the view's 2-second limit. The terminal proof above is reliable. If asked: promotion works and the data is written; reconnecting the app is the slow part.
 
 ---
 
@@ -291,6 +301,7 @@ docker desktop stop
 | Problem | Fix |
 |---|---|
 | Site doesn't load right after `up` | Wait 10–20 seconds for the databases to become healthy, then check `docker compose ps`. |
+| First clicks are slow (several seconds) right after a reset | Normal warm-up on a brand-new database. Click through Courses, Grades and Receipts once before recording; after that, pages load in about 0.2 s. |
 | A container keeps restarting or shows `Exited` | Run `docker compose logs <node>` to see why, then `docker compose up -d` to start it again. |
 | A page is blank or erroring | Run `docker compose logs -f view-node` (or the relevant node) to see the error. |
 | `no configuration file provided` | You're in the wrong folder. `cd` into the project folder (the one with `docker-compose.yml`). |
@@ -342,7 +353,9 @@ docker compose up --build -d
 
 **Switch back:** the same steps, swapping the folders. The original folder has its own copy of this guide, matching its seed data.
 
-> **What the fix is:** in the original `db/init.sql`, the student has grades in CS101/CS201 but no enrollment in them. The app itself can't create that (faculty can only grade enrolled students); only the seed data did. The fix moves the previous grades onto two closed past-term courses the student *was* enrolled in. Only `db/init.sql` changed; no app code did.
+> **What the fix is:** in the original `db/init.sql`, the student has grades in CS101/CS201 but no enrollment in them. The app itself can't create that (faculty can only grade enrolled students); only the seed data did. The fix moves the previous grades onto two closed past-term courses the student *was* enrolled in.
+>
+> **Second fix (replica down):** in the original, stopping `db-replica` made Grades (and sometimes Courses) show "Unavailable". The nodes kept retrying the dead replica, and that takes about 4 seconds, longer than the view's 2-second limit. Now a node skips the replica right after one failure and reconnects to it in the background (`common/db.py`, `grade-node/server.py`). `fault_test.sh` / `fault_test.ps1` now check that Grades and Courses both load with the replica down.
 
 ---
 
@@ -385,7 +398,7 @@ docker compose up --build -d
 | How do you stop a dead node from hanging the site? | Every gRPC call has a 2-second deadline (audit calls 0.5 seconds), and reads retry once. If a node still fails, its page shows "Unavailable" and the others carry on. |
 | How do you prevent two students taking the last slot? | `SELECT … FOR UPDATE` locks the course row. The slot check, insert and decrement run in one transaction. |
 | How does the redundant database work? | PostgreSQL streaming replication: the replica is a live read-only copy. Reads try the replica first and fall back to the primary. Writes go to the primary. Failover = promote the replica with `pg_promote()`. The nodes' multi-host connection string (`target_session_attrs=read-write`) then finds the new primary automatically. |
-| Is failover automatic? | No, promotion is manual (one command). After that, the nodes reconnect on their own. Automatic failover would need a tool like Patroni or repmgr. |
+| Is failover automatic? | No, promotion is manual (one command). After that, the nodes' connection string (`host=db-primary,db-replica target_session_attrs=read-write`) finds the new primary, but the first writes can time out while they reconnect. Automatic failover would need a tool like Patroni or repmgr. |
 | What's connection pooling here? | Each node keeps a `ThreadedConnectionPool` of 2–10 connections and checks each one before reuse, instead of opening a connection per request. |
 | Why Docker and not VMs? | Docker was allowed. Each container is an isolated node with its own IP, and they talk only over the network (gRPC/TCP). |
 | Known limitations? | Manual failover. Writes stop while the primary is down until promotion. The faculty form's student dropdown is hardcoded to the one seeded student. |

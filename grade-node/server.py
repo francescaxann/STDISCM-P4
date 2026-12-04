@@ -23,8 +23,8 @@ class Grades(enrollment_pb2_grpc.GradeServiceServicer):
         else:
             return enrollment_pb2.GradesResponse()
         replica_pool=replica.get()
+        db=replica_pool or primary
         try:
-            db=replica_pool or primary
             with connection(db) as conn:
                 with conn.cursor() as cur:
                     if student_id:
@@ -33,6 +33,8 @@ class Grades(enrollment_pb2_grpc.GradeServiceServicer):
                         cur.execute("SELECT g.course_id,c.code,c.title,g.grade,u.username,g.student_id FROM grades g JOIN courses c ON c.id=g.course_id JOIN users u ON u.id=g.student_id")
                     rows=cur.fetchall()
         except OperationalError:
+            if db is not primary:
+                replica.pool=None  # replica is down: skip it until the background reconnect succeeds
             try:
                 with connection(primary) as conn:
                     with conn.cursor() as cur:

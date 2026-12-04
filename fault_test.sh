@@ -24,7 +24,12 @@ for service in auth-node course-node grade-node audit-node db-replica; do
     audit-node)
       curl -skb "$COOKIE" "$BASE/courses" | grep -q 'Open Courses' || { echo 'FAULT TEST FAILED: audit-node affected unrelated courses' >&2; exit 1; };;
     db-replica)
-      curl -skb "$COOKIE" "$BASE/courses" | grep -Eq 'Open Courses|Unavailable' || { echo 'FAULT TEST FAILED: replica fallback/courses page missing' >&2; exit 1; };;
+      # Reads must fall back to the primary: both pages load, neither says Unavailable
+      for page in courses grades; do
+        body=$(curl -skb "$COOKIE" "$BASE/$page")
+        if printf '%s' "$body" | grep -q 'Unavailable'; then echo "FAULT TEST FAILED: $page unavailable with replica down (no fallback to primary)" >&2; exit 1; fi
+      done
+      curl -skb "$COOKIE" "$BASE/courses" | grep -q 'Open Courses' || { echo 'FAULT TEST FAILED: replica fallback/courses page missing' >&2; exit 1; };;
   esac
   docker compose start "$service" >/dev/null 2>&1
   echo "PASS: $service isolation"

@@ -127,13 +127,16 @@ case "${1:-}" in
     wait_healthy db-replica
     note "Primary down: reads still work from the replica, writes stop"
     run docker compose stop db-primary
-    pause "Courses and Grades still load. Enroll in CS101 -> 'Course service unavailable'"
+    pause "Courses and Grades still load (give each page ~5 s). Enroll in CS101 -> 'Course service unavailable'"
     echo
     read -r -p "Show failover now (promote the replica)? This must be the LAST thing you record. [y/N] " ans
     if [ "$ans" = "y" ] || [ "$ans" = "Y" ]; then
       run docker compose exec -T db-replica psql -U postgres -c "SELECT pg_promote();"
       sleep 3
-      pause "Faculty: upload grade A- for course 1 -> 'Grade saved' (writes now go to the promoted replica)"
+      note "The replica is now the primary: not in recovery any more, and it accepts writes"
+      sql_replica "SELECT pg_is_in_recovery() AS is_replica;"
+      sql_replica "INSERT INTO audit_log(event_type, details) VALUES ('FAILOVER', 'write on promoted replica') RETURNING id, event_type;"
+      note "App writes can time out while the nodes reconnect to the new primary; the terminal proof above is the reliable demo."
       note "Do NOT start db-primary now. Run ./demo.sh reset before the next take."
     else
       run docker compose start db-primary
