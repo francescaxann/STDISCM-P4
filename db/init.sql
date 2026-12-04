@@ -33,9 +33,15 @@ INSERT INTO users(id,username,password_hash,role) VALUES
  ('22222222-2222-2222-2222-222222222222','faculty','$2b$12$UHfvJWHjtKywbt3qcqPoyOHM6elQrA3iBAt9h2hCEiKhelyuoa.Uq','FACULTY')
 ON CONFLICT (username) DO NOTHING;
 INSERT INTO courses(code,title,slots_available) VALUES
- ('CS101','Introduction to Computing',3),('CS201','Data Structures',2),('NET301','Distributed Systems',1)
+ ('CS101','Introduction to Computing',3),('CS201','Data Structures',2),('NET301','Distributed Systems',1),
+ -- Past-term courses: closed (0 slots), so they never appear in Open Courses
+ ('CS100','Programming Fundamentals',0),('MATH101','Discrete Mathematics',0)
 ON CONFLICT(code) DO NOTHING;
-INSERT INTO grades(student_id,course_id,grade) VALUES
- ('11111111-1111-1111-1111-111111111111',1,'A'),
- ('11111111-1111-1111-1111-111111111111',2,'B+')
+-- Previous grades must belong to courses the student was actually enrolled in
+INSERT INTO enrollments(student_id,course_id)
+ SELECT '11111111-1111-1111-1111-111111111111', id FROM courses WHERE code IN ('CS100','MATH101')
+ON CONFLICT(student_id,course_id) DO NOTHING;
+INSERT INTO grades(student_id,course_id,grade)
+ SELECT '11111111-1111-1111-1111-111111111111', id, CASE code WHEN 'CS100' THEN 'A' ELSE 'B+' END
+ FROM courses WHERE code IN ('CS100','MATH101')
 ON CONFLICT(student_id,course_id) DO UPDATE SET grade=EXCLUDED.grade;

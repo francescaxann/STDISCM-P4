@@ -62,7 +62,7 @@ case "${1:-}" in
     run docker compose down -v
     run docker compose up -d
     wait_healthy db-primary; wait_healthy db-replica; wait_site
-    note "Clean state: student has CS101 A, CS201 B+; CS101 3 slots, CS201 2, NET301 1"
+    note "Clean state: student has previous grades CS100 A, MATH101 B+ (past, closed courses); CS101 3 slots, CS201 2, NET301 1"
     ;;
 
   status)
@@ -90,7 +90,7 @@ case "${1:-}" in
     ;;
 
   v4)
-    pause "Student: open Grades -> CS101 A, CS201 B+ (and any new grades)"
+    pause "Student: open Grades -> previous grades CS100 A, MATH101 B+ (and any new grades)"
     ;;
 
   v5)
